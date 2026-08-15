@@ -1,0 +1,141 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// ----------------------------------------------------
+// ENUMS
+// ----------------------------------------------------
+
+enum Role {
+  PLAYER
+  ADMIN
+}
+
+enum PaymentStatus {
+  UNPAID
+  PENDING_REVIEW
+  PAID
+  REFUNDED
+}
+
+enum GameStatus {
+  SCHEDULED
+  IN_PROGRESS
+  FINAL
+  POSTPONED
+  CANCELED
+}
+
+enum PickChoice {
+  HOME
+  AWAY
+}
+
+// ----------------------------------------------------
+// MODELS
+// ----------------------------------------------------
+
+model User {
+  id            String         @id @default(cuid())
+  email         String         @unique
+  username      String         @unique
+  passwordHash  String
+  name          String?
+  role          Role           @default(PLAYER)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  // Access gating
+  paymentStatus PaymentStatus  @default(UNPAID)
+  paidAt        DateTime?
+  paymentNote   String?        // e.g. "Sent $5 via CashApp as 'John S'"
+  inviteCode    String?        @unique // generated once marked PAID
+  season        Int            @default(2026)
+
+  picks         Pick[]
+  tiebreakers   Tiebreaker[]
+
+  @@index([email])
+  @@index([username])
+  @@index([paymentStatus])
+}
+
+model Team {
+  id           String   @id // e.g. "KC", "PHI"
+  name         String
+  city         String
+  abbreviation String   @unique
+  logoUrl      String?
+  primaryColor String?
+
+  homeGames    Game[]   @relation("HomeTeam")
+  awayGames    Game[]   @relation("AwayTeam")
+}
+
+model Game {
+  id          String     @id @default(cuid())
+  externalId  String?    @unique
+  season      Int        @default(2026)
+  week        Int
+  kickoff     DateTime
+  status      GameStatus @default(SCHEDULED)
+
+  homeTeamId  String
+  awayTeamId  String
+  homeScore   Int?       @default(0)
+  awayScore   Int?       @default(0)
+
+  isTiebreakerGame Boolean @default(false) // mark the week's MNF/last game
+
+  homeTeam    Team       @relation("HomeTeam", fields: [homeTeamId], references: [id])
+  awayTeam    Team       @relation("AwayTeam", fields: [awayTeamId], references: [id])
+  picks       Pick[]
+
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([season, week])
+  @@index([kickoff])
+  @@index([status])
+}
+
+model Pick {
+  id            String     @id @default(cuid())
+  userId        String
+  gameId        String
+
+  choice        PickChoice
+  isCorrect     Boolean?
+  pointsAwarded Int        @default(0)
+
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  game          Game       @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, gameId])
+  @@index([gameId])
+  @@index([userId])
+}
+
+model Tiebreaker {
+  id             String   @id @default(cuid())
+  userId         String
+  season         Int      @default(2026)
+  week           Int
+  predictedScore Int
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, season, week])
+  @@index([season, week])
+}
